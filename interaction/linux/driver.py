@@ -784,9 +784,9 @@ def perform_scroll(command):
     vertical = int(payload["delta_y"] * scale)
     horizontal = int(payload["delta_x"] * scale)
     if vertical:
-        actions.extend((["click", "--repeat", str(abs(vertical)), "--", "5" if vertical > 0 else "4"]))
+        actions.append(["click", "--repeat", str(abs(vertical)), "--", "5" if vertical > 0 else "4"])
     if horizontal:
-        actions.extend((["click", "--repeat", str(abs(horizontal)), "--", "7" if horizontal > 0 else "6"]))
+        actions.append(["click", "--repeat", str(abs(horizontal)), "--", "7" if horizontal > 0 else "6"])
     for action in actions:
         xdotool(*action)
 

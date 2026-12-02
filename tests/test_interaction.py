@@ -379,6 +379,46 @@ class LinuxExecutionTests(unittest.TestCase):
                                     None, target)
             release.assert_called_once_with()
 
+    def test_scroll_sends_grouped_wheel_commands_at_checked_current_point(self):
+        for dx, dy, unit, actions in (
+                (2, -3, "line", [(3, "4"), (2, "7")]),
+                (-80, 120, "pixel", [(3, "5"), (2, "6")]),
+                (0, 39, "pixel", []),
+                (0, 100000, "line", [(100000, "5")])):
+            with self.subTest(dx=dx, dy=dy, unit=unit):
+                target = mock.Mock()
+                request = command(operation="scroll", scroll={
+                    "delta_x": dx, "delta_y": dy, "unit": unit})
+                validate_command(request, session())
+                self.driver.validate_command(request)
+                completed = mock.Mock(returncode=0, stdout=b"", stderr=b"")
+
+                def native_call(*args, **kwargs):
+                    self.assertEqual(target.mock_calls, [mock.call.focus(), mock.call.refresh(),
+                                                         mock.call.require_cursor_owned()])
+                    return completed
+
+                with mock.patch.object(self.driver, "require_tool", return_value="/usr/bin/xdotool"), \
+                     mock.patch.object(self.driver.subprocess, "run", side_effect=native_call) as run:
+                    self.assertEqual(self.driver.execute(session(), request, None, target),
+                                     ({"wheel": "sent"}, [], "operation completed"))
+                    self.assertEqual(run.call_args_list, [
+                        mock.call(["/usr/bin/xdotool", "click", "--repeat", str(count), "--", button],
+                                  input=None, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  timeout=15, check=False)
+                        for count, button in actions])
+                self.assertEqual(target.mock_calls, [mock.call.focus(), mock.call.refresh(),
+                                                     mock.call.require_cursor_owned()])
+
+    def test_scroll_refuses_unowned_current_point_before_native_input(self):
+        target = mock.Mock()
+        target.require_cursor_owned.side_effect = self.driver.DriverError("unowned point")
+        with mock.patch.object(self.driver.subprocess, "run") as run:
+            with self.assertRaises(self.driver.DriverError):
+                self.driver.execute(session(), command(operation="scroll", scroll={
+                    "delta_x": 0, "delta_y": 1, "unit": "line"}), None, target)
+            run.assert_not_called()
+
 
 class CursorObservationTests(unittest.TestCase):
     @classmethod
