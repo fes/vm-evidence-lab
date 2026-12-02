@@ -333,6 +333,53 @@ class InteractionControllerTests(unittest.TestCase):
                 collect_artifacts(document, root, 4096)
 
 
+class LinuxExecutionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location(
+            "linux_execution_driver", ROOT / "interaction/linux/driver.py")
+        cls.driver = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.driver)
+
+    def test_import_selects_png_for_partial_artifact_paths(self):
+        target = mock.Mock(window_id="123")
+        output = pathlib.Path("/private/artifacts/.screen.png.partial")
+        for scope, window in (("target-window", "123"), ("full-display", "root")):
+            with self.subTest(scope=scope), \
+                 mock.patch.object(self.driver, "screenshot_tool", return_value=("import", "/usr/bin/import")), \
+                 mock.patch.object(self.driver, "run_command") as run:
+                self.driver.capture(target, output, scope, 2)
+                run.assert_called_once_with(
+                    ["/usr/bin/import", "-window", window, "png:" + str(output)], timeout=2)
+
+    def test_text_reaches_subprocess_as_utf8_stdin_with_timeout_and_cleanup(self):
+        target = mock.Mock()
+        value = "public sentinel λ\n--not-an-option"
+        request = command(operation="text", text={"value": value})
+        completed = mock.Mock(returncode=0, stdout=b"", stderr=b"")
+        with mock.patch.object(self.driver, "require_tool", return_value="/usr/bin/xdotool"), \
+             mock.patch.object(self.driver.subprocess, "run", return_value=completed) as run, \
+             mock.patch.object(self.driver, "release_modifiers") as release:
+            self.assertEqual(self.driver.execute(session(), request, None, target),
+                             ({"characters": len(value)}, [], "operation completed"))
+            target.focus.assert_called_once_with()
+            run.assert_called_once_with(
+                ["/usr/bin/xdotool", "type", "--clearmodifiers", "--file", "-"],
+                input=value.encode("utf-8"), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=15, check=False)
+            release.assert_called_once_with()
+
+    def test_text_native_failure_still_releases_modifiers(self):
+        target = mock.Mock()
+        with mock.patch.object(self.driver, "require_tool", return_value="/usr/bin/xdotool"), \
+             mock.patch.object(self.driver.subprocess, "run", side_effect=subprocess.TimeoutExpired("xdotool", 1)), \
+             mock.patch.object(self.driver, "release_modifiers") as release:
+            with self.assertRaises(self.driver.DriverError):
+                self.driver.execute(session(), command(operation="text", text={"value": "sentinel"}),
+                                    None, target)
+            release.assert_called_once_with()
+
+
 class CursorObservationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

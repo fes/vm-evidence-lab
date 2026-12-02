@@ -272,8 +272,8 @@ def require_tool(name):
     return path
 
 
-def xdotool(*args, timeout=15):
-    return run_command([require_tool("xdotool")] + list(args), timeout=timeout)
+def xdotool(*args, timeout=15, data=None):
+    return run_command([require_tool("xdotool")] + list(args), timeout=timeout, data=data)
 
 
 class X11Target:
@@ -627,10 +627,12 @@ def capture(target, output, scope, timeout, title=""):
     name, tool = screenshot_tool()
     output = Path(output)
     if name == "import":
+        # Artifact staging uses a .partial suffix, so select the PNG encoder explicitly.
+        destination = "png:" + str(output)
         if scope == "target-window":
-            arguments = [tool, "-window", target.window_id, str(output)]
+            arguments = [tool, "-window", target.window_id, destination]
         else:
-            arguments = [tool, "-window", "root", str(output)]
+            arguments = [tool, "-window", "root", destination]
     elif scope == "target-window":
         geometry = target.geometry
         selection = "{x},{y},{width},{height}".format(**geometry)
